@@ -56,3 +56,5 @@
 .roster-shift-event{background:light-dark(#eee6fb,#383052)!important;color:light-dark(#43275d,#eee0ff)!important;border-color:#9972bb!important}
 
 [data-theme="dark"] .roster-shift-event{background:#383052!important;color:#eee0ff!important}
+
+.roster-publish-selection{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px;border:1px solid var(--line);border-radius:12px;margin-bottom:12px;background:var(--soft,var(--bg))}.roster-publish-selection label,.roster-publish-day{display:flex;align-items:center;gap:8px;cursor:pointer}.roster-publish-selection input,.roster-publish-day input{width:19px;height:19px;min-height:19px;flex:none;accent-color:var(--accent)}.roster-publish-selection span{font-size:.85rem;color:var(--muted)}.roster-publish-day{min-height:44px}.roster-publish-preview{max-height:90dvh;overflow:auto}.roster-publish-dates{font-weight:600;line-height:1.7}.roster-preview-scroll{max-height:35vh;overflow:auto}.roster-preview-scroll td,.roster-preview-scroll th{padding:8px;border:1px solid var(--line);text-align:left}

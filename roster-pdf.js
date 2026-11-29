@@ -79,7 +79,7 @@
     const plan=()=>{
       const lh=font*.3528*1.12;
       layout=rows.map(row=>row.group?{...row,height:6.2}:{
-        ...row,lines:[wrap(row.name,nameWidth-4,font,true),...Array.from({length:7},(_,i)=>wrap(content(row.days[i]),dayWidth-3,font,true)),wrap(row.pending,pendingWidth-2,font,true)],
+        ...row,lines:[wrap(row.name,nameWidth-4,font,true),...Array.from({length:7},(_,i)=>wrap((Array.isArray(data.schedule.visible_days)&&!data.schedule.visible_days.includes(i)?'Not published':content(row.days[i])),dayWidth-3,font,true)),wrap(row.pending,pendingWidth-2,font,true)],
         height:0
       });
       for(const row of layout)if(!row.group)row.height=Math.max(font*.65+1,Math.max(...row.lines.map(x=>x.length))*lh+2.4);

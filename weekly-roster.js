@@ -53,7 +53,7 @@
     activeWeek=null;
     dirty=false;
     publishedStaff=null;
-    approvedLeave=[];
+    approvedLeave=[];publicationNeedsRefresh=false;selectedDays.clear();publishedNotes='';publishedVisibleDays=[0,1,2,3,4,5,6];updatePublishSelection();
   }
   async function loadAdmin(date) {
     if (busy || !date) return;
@@ -74,18 +74,18 @@
       staff=data.staff;
       offBalances=data.off_balances || {};eventTargets=data.event_targets||{};
       approvedLeave=data.approved_leave || [];
-      publishedStaff=data.draft?.published_staff || null;
+      publishedStaff=data.draft?.published_staff || null;publishedNotes=data.draft?.published_notes||'';publishedVisibleDays=data.draft?.visible_days||[0,1,2,3,4,5,6];
       $('roster-download').disabled=!publishedStaff;
       for(const member of staff) schedule.staff[member.id] ||= Array(7).fill(null);
       $('roster-notes').value=schedule.notes;
       $('roster-history').replaceChildren(...data.history.map(entry=>{
         const item=document.createElement('li');
-        item.textContent='Revision '+entry.revision+' · '+new Date(entry.published_at).toLocaleString('en-AE',{timeZone:'Asia/Dubai'});
+        item.textContent=historyLabel(entry);
         return item;
       }));
       renderAdmin();updateWeekLabel();
       $('roster-actions').hidden=false;
-      status(data.draft?.published_revision===revision?'Published':revision?'Saved draft':'New draft');
+      status(publishedStaff?(hasUnpublishedDraft()?'Draft saved · unpublished changes remain':'Published'):revision?'Saved draft':'New draft');updatePublishSelection();
     } catch(error) { if(id===request) status(error.message); }
   }
   function approvedDay(id,index) {
@@ -99,32 +99,31 @@
   function rosterColor(day) {
     return !day?'':eventDay(day)?'roster-shift-event':day.kind==='Weekly Off'?'roster-shift-off':day.kind==='Annual Leave'?'roster-shift-annual':day.kind!=='Shift'?'roster-shift-leave':day.segments?.[0]?.start<'12:00'?'roster-shift-morning':'roster-shift-closing';
   }
+  const canonical=value=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])])):value;
+  const sameDay=(a,b)=>JSON.stringify(canonical(a??null))===JSON.stringify(canonical(b??null));
+  const selectedDays=new Set();let publicationNeedsRefresh=false,publishedNotes='',publishedVisibleDays=[0,1,2,3,4,5,6];
+  function selectedList(){return [...selectedDays].sort((a,b)=>a-b);}
+  function updatePublishSelection(){const count=selectedDays.size,all=$('roster-select-all');if(all){all.checked=count===7;all.indeterminate=count>0&&count<7;}const text=$('roster-selected-status');if(text)text.textContent=count?count+' day'+(count===1?'':'s')+' selected · '+selectedList().map(i=>shortDate(add(activeWeek,i))).join(', '):'Choose the days you want to publish.';const button=$('roster-publish');if(button){button.disabled=busy||!count||publicationNeedsRefresh;button.textContent=count===7?'Publish Selected Days · All 7':'Publish Selected Days'+(count?' · '+count:'');}}
+  function selectedSnapshot(){const previous=publishedStaff||{},ids=new Set([...Object.keys(previous),...Object.keys(schedule.staff)]),people=new Map(staff.map(m=>[m.id,m])),out={};for(const id of ids){const person=people.get(id),days=(previous[id]||Array(7).fill(null)).slice();for(const i of selectedList())days[i]=person&&within(person,i)?effectiveDay(id,i,schedule.staff[id]?.[i]||null):null;if(days.some(Boolean)||selectedDays.size<7&&previous[id])out[id]=days;}return {staff:out,notes:selectedDays.size===7?$('roster-notes').value.trim():publishedNotes,published_days:selectedList(),visible_days:[...new Set([...(publishedStaff?publishedVisibleDays:[]),...selectedList()])].sort((a,b)=>a-b)};}
+  function hasUnpublishedDraft(){if(!publishedStaff)return true;if($('roster-notes').value.trim()!==publishedNotes)return true;return staff.some(m=>schedule.staff[m.id].some((d,i)=>!sameDay(within(m,i)?effectiveDay(m.id,i,d):null,publishedStaff[m.id]?.[i])));}
+  function historyLabel(entry){const days=entry.published_days||[0,1,2,3,4,5,6];return 'Revision '+entry.revision+' · '+new Date(entry.published_at).toLocaleString('en-AE',{timeZone:'Asia/Dubai'})+' · '+days.map(i=>shortDate(add(activeWeek,i))).join(', ');}
   async function publishPreview() {
-    const warnings=[],counts={shifts:0,event:0,off:0,leave:0,blank:0};
-    for(const member of staff)for(let i=0;i<7;i++) {
-      if(!within(member,i))continue;
-      const raw=schedule.staff[member.id]?.[i],day=effectiveDay(member.id,i,raw);
-      counts[!day?'blank':eventDay(day)?'event':day.kind==='Shift'?'shifts':day.kind==='Weekly Off'?'off':'leave']++;
-      if(!day)warnings.push(member.name+' · '+add(activeWeek,i)+' · Not scheduled');
-      if(approvedDay(member.id,i)&&raw?.kind==='Shift')warnings.push(member.name+' · '+add(activeWeek,i)+' · Approved leave replaces draft duty');
-    }
-    const effective={staff:Object.fromEntries(staff.map(m=>[m.id,schedule.staff[m.id].map((d,i)=>within(m,i)?effectiveDay(m.id,i,d):null)])),notes:schedule.notes||''};
-    const money=await rpc('goya_off_roster_preview',{p_week:activeWeek,p_schedule:effective});
+    const selected=selectedList(),effective=selectedSnapshot(),warnings=[],changes=[],counts={shifts:0,event:0,off:0,leave:0,blank:0};
+    for(const id of new Set([...Object.keys(publishedStaff||{}),...Object.keys(effective.staff)]))for(const i of selected){const person=staff.find(m=>m.id===id),before=publishedStaff?.[id]?.[i]||null,day=effective.staff[id]?.[i]||null,name=person?.name||'Former staff';if(person&&!within(person,i))continue;counts[!day?'blank':eventDay(day)?'event':day.kind==='Shift'?'shifts':day.kind==='Weekly Off'?'off':'leave']++;if(!sameDay(before,day))changes.push([name,add(activeWeek,i),describe(before),describe(day)]);if(!day&&person)warnings.push(name+' · '+add(activeWeek,i)+' · Not scheduled');if(person&&approvedDay(id,i)&&schedule.staff[id]?.[i]?.kind==='Shift')warnings.push(name+' · '+add(activeWeek,i)+' · Approved leave takes priority');}
+    const money=await rpc('goya_off_roster_preview',{p_week:activeWeek,p_schedule:{...schedule,notes:$('roster-notes').value.trim(),publish_days:selected,expected_revision:revision}});
     const balanceRows=money.filter(r=>r.debit||r.refund),hasChanges=balanceRows.length>0;
-    return new Promise(resolve=>{
-      const node=document.createElement('dialog');node.className='card management-dialog';
-      node.innerHTML='<h2>Review before publishing</h2><p>'+esc(weekLabel(activeWeek))+'</p><p>'+staff.length+' staff · '+counts.shifts+' shifts · '+counts.event+' Event assignments · '+counts.off+' weekly offs · '+counts.leave+' leave days · '+counts.blank+' blank days</p><p>Publishes all staff in FOH and BOH, including unassigned staff and anyone hidden by your current filter. Approved leave is kept automatically.</p><details><summary>Warnings ('+warnings.length+')</summary><p>'+warnings.map(esc).join('<br>')+'</p></details><div class="toolbar"><button class="btn" data-confirm>Publish roster</button><button class="btn secondary" data-cancel>Back to draft</button></div>';
-      if(hasChanges){const box=document.createElement('div');box.innerHTML='<h3>Paid Off balance changes</h3><table><thead><tr><th>Staff</th><th>Current</th><th>Use</th><th>Return</th><th>After publish</th></tr></thead><tbody>'+balanceRows.map(r=>'<tr><td>'+esc(r.name)+'</td><td>'+r.balance+'</td><td>'+r.debit+'</td><td>'+r.refund+'</td><td>'+r.projected+'</td></tr>').join('')+'</tbody></table><p>Weekly Off does not use balance. Advance Off may make a balance negative.</p><label>Management name (private)<input data-paid-actor maxlength="100" required></label><p role="status"></p>';node.querySelector('.toolbar').before(box);}
-      if(balanceRows.some(r=>r.insufficient)){node.querySelector('[data-confirm]').disabled=true;node.querySelector('[role=status]').textContent='Insufficient Paid Off balance. Return to the draft and choose Advance Off explicitly, or correct the balance.';}
-      let confirmed=false;node.querySelector('[data-confirm]').onclick=()=>{const actor=node.querySelector('[data-paid-actor]');if(actor&&!actor.value.trim()){actor.reportValidity();return;}publishActor=actor?.value.trim()||'';confirmed=true;node.close();};node.querySelector('[data-cancel]').onclick=()=>node.close();
-      node.onclose=()=>{node.remove();resolve(confirmed);};document.body.append(node);node.showModal();
-    });
+    return new Promise(resolve=>{const node=document.createElement('dialog');node.className='card management-dialog roster-publish-preview';
+      node.innerHTML='<h2>Review selected days</h2><p class="roster-publish-dates">'+selected.map(i=>esc(names[i]+' · '+add(activeWeek,i))).join('<br>')+'</p><p>'+staff.length+' staff · '+counts.shifts+' shifts · '+counts.event+' Event assignments · '+counts.off+' weekly offs · '+counts.leave+' leave days · '+counts.blank+' blank days</p><p>Only these dates are published for all eligible staff, including staff hidden by the roster group filter. Other published dates stay unchanged; all draft work is saved.</p><p>'+(selected.length===7?'The weekly note will also be published.':'The weekly note stays in the draft until all seven days are selected.')+'</p><h3>Schedule changes · '+changes.length+'</h3>'+(changes.length?'<div class="roster-preview-scroll"><table><thead><tr><th>Staff</th><th>Date</th><th>Before</th><th>After</th></tr></thead><tbody>'+changes.map(row=>'<tr>'+row.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>':'<p>No duty changes on the selected dates.</p>')+'<details><summary>Warnings ('+warnings.length+')</summary><p>'+warnings.map(esc).join('<br>')+'</p></details><div class="toolbar"><button class="btn" data-confirm>Publish '+selected.length+' selected day'+(selected.length===1?'':'s')+'</button><button class="btn secondary" data-cancel>Back to draft</button></div>';
+      if(hasChanges){const box=document.createElement('div');box.innerHTML='<h3>Paid Off balance changes</h3><table><thead><tr><th>Staff</th><th>Current</th><th>Use</th><th>Return</th><th>After publish</th></tr></thead><tbody>'+balanceRows.map(r=>'<tr><td>'+esc(r.name)+'</td><td>'+r.balance+'</td><td>'+r.debit+'</td><td>'+r.refund+'</td><td>'+r.projected+'</td></tr>').join('')+'</tbody></table><p>Only selected dates affect Paid Off. Weekly Off does not use balance.</p><label>Management name (private)<input data-paid-actor maxlength="100" required></label><p role="status"></p>';node.querySelector('.toolbar').before(box);}
+      if(balanceRows.some(r=>r.insufficient)){node.querySelector('[data-confirm]').disabled=true;node.querySelector('[role=status]').textContent='Insufficient Paid Off balance. Choose Advance Off explicitly, or correct the balance.';}
+      let confirmed=false;node.querySelector('[data-confirm]').onclick=()=>{const actor=node.querySelector('[data-paid-actor]');if(actor&&!actor.value.trim()){actor.reportValidity();return;}publishActor=actor?.value.trim()||'';confirmed=true;node.close();};node.querySelector('[data-cancel]').onclick=()=>node.close();node.onclose=()=>{node.remove();resolve(confirmed);};document.body.append(node);node.showModal();});
   }
+
   function renderAdmin() {
     const teams=['FOH','BOH',''],grid=$('roster-grid');
     const belongs=(m,group)=>(m.roster_group||'')===group;
     const groups=groupFilter?[groupFilter]:teams;
-    grid.innerHTML='<thead><tr><th>Staff</th>'+names.map((n,i)=>'<th>'+n.slice(0,3)+'<br>'+shortDate(add(activeWeek,i))+'</th>').join('')+'<th>Off Balance</th></tr></thead><tbody>'+groups.map(group=>{
+    grid.innerHTML='<thead><tr><th>Staff</th>'+names.map((n,i)=>'<th><label class="roster-publish-day"><input type="checkbox" data-publish-day="'+i+'" aria-label="Publish '+n+' '+add(activeWeek,i)+'" '+(selectedDays.has(i)?'checked':'')+'><span>'+n.slice(0,3)+'<br>'+shortDate(add(activeWeek,i))+'</span></label></th>').join('')+'<th>Off Balance</th></tr></thead><tbody>'+groups.map(group=>{
       const members=staff.filter(m=>belongs(m,group));if(!members.length)return '';
       return '<tr class="roster-section"><th colspan="9">'+esc(group||'Not assigned — select FOH / BOH in Admin → Staff')+' · '+members.length+' staff</th></tr>'+members.map(member=>'<tr><th scope="row">'+esc(member.name)+'</th>'+schedule.staff[member.id].map((day,i)=>{
         if(!within(member,i))return '<td class="roster-outside">'+(member.joining_date&&add(activeWeek,i)<member.joining_date?'Before joining':'After last day')+'</td>';
@@ -135,34 +134,21 @@
     if(!staff.some(m=>!groupFilter||belongs(m,groupFilter)))grid.querySelector('tbody').innerHTML='<tr><td colspan="9">No staff in this roster group.</td></tr>';
   }
   async function save(publish) {
-    if(busy || !schedule) return;
-    busy=true;
-    $('roster-actions').disabled=true;
-    $('roster-week').disabled=true;
-    try {
-      const activeStaff=new Set(staff.map(member=>member.id));
+    if(busy||!schedule)return;if(publish&&!selectedDays.size){status('Select at least one day to publish.');return;}
+    busy=true;$('roster-actions').disabled=true;$('roster-week').disabled=true;
+    try{
       if(publish&&!await publishPreview())return;
-      const former=Object.keys(schedule.staff).filter(id=>!activeStaff.has(id));
-      if(publish && former.length && !confirm('Exclude inactive staff from this publication? Earlier publications will be kept.')) return;
-      schedule.notes=$('roster-notes').value.trim();
-      const submitted=publish?{...schedule,staff:Object.fromEntries(Object.entries(schedule.staff).filter(([id])=>activeStaff.has(id)))}:schedule;
-      const saved=await rpc('goya_roster_save',{p_week:activeWeek,p_expected:revision,p_schedule:{...submitted,...(publish?{approval_actor:publishActor}:{})},p_publish:publish});
-      schedule=submitted;
-      revision=saved;
-      dirty=false;
-      status(publish?'Roster published.':'Draft saved.');
-      if(publish) {
-        publishedStaff=Object.fromEntries(Object.entries(submitted.staff).map(([id,days])=>
-          [id,days.map((day,i)=>within(staff.find(m=>m.id===id),i)?effectiveDay(id,i,day):null)]));
-        offBalances=await rpc('goya_management_balances',{});renderAdmin();
-        $('roster-download').disabled=false;
-        const item=document.createElement('li');
-        item.textContent='Revision '+saved+' · Published';
-        $('roster-history').prepend(item);
-      }
-    } catch(error) {status(error.message);}
-    finally {busy=false;$('roster-actions').disabled=false;$('roster-week').disabled=false;}
+      schedule.notes=$('roster-notes').value.trim();const submitted=structuredClone(schedule),days=selectedList(),expectedSnapshot=publish?selectedSnapshot():null;
+      const saved=await rpc('goya_roster_save',{p_week:activeWeek,p_expected:revision,p_schedule:{...submitted,...(publish?{approval_actor:publishActor,publish_days:days}:{})},p_publish:publish});
+      schedule=submitted;revision=saved;dirty=false;
+      if(publish){publishedStaff=expectedSnapshot.staff;publishedNotes=expectedSnapshot.notes;publishedVisibleDays=expectedSnapshot.visible_days;selectedDays.clear();$('roster-download').disabled=false;
+        try{const data=await rpc('goya_roster_admin_week',{p_week:activeWeek});if(data.draft.revision!==saved)throw Error('Roster changed on another device. Reload before publishing again.');publishedStaff=data.draft.published_staff;publishedNotes=data.draft.published_notes||'';publishedVisibleDays=data.draft.visible_days||[0,1,2,3,4,5,6];offBalances=data.off_balances||{};approvedLeave=data.approved_leave||[];$('roster-history').replaceChildren(...data.history.map(entry=>{const item=document.createElement('li');item.textContent=historyLabel(entry);return item;}));status(days.map(i=>shortDate(add(activeWeek,i))).join(', ')+' published.'+(hasUnpublishedDraft()?' Other draft changes are saved and remain unpublished.':''));}
+        catch(error){publicationNeedsRefresh=true;$('roster-download').disabled=true;status('Selected dates published and draft saved. Reload to refresh the publication details. '+error.message);}
+        renderAdmin();
+      }else status('Draft saved.'+(hasUnpublishedDraft()?' Unpublished changes remain.':''));
+    }catch(error){status(error.message);}finally{busy=false;$('roster-actions').disabled=false;$('roster-week').disabled=false;updatePublishSelection();}
   }
+
   async function copyLast() {
     if(busy || !schedule) return;
     if(staff.some(m=>schedule.staff[m.id].some(Boolean)) && !confirm('Replace this draft’s shifts with last week’s shifts and weekly offs?')) return;
@@ -369,6 +355,7 @@
     $('roster-focus').onclick=()=>focus(!document.body.classList.contains('roster-focus'));
     document.addEventListener('keydown',e=>{if(e.key==='Escape')focus(false);});
 
+    $('roster-select-all').onchange=e=>{selectedDays.clear();if(e.target.checked)for(let i=0;i<7;i++)selectedDays.add(i);renderAdmin();updatePublishSelection();};$('roster-grid').addEventListener('change',e=>{const raw=e.target.dataset.publishDay;if(raw===undefined)return;const i=Number(raw);if(e.target.checked)selectedDays.add(i);else selectedDays.delete(i);updatePublishSelection();});
     const picker=$('roster-week'), dialog=$('roster-edit'), form=$('roster-day-form');
     for(const [value,label] of [['Paid Off','Paid Off — Use Balance'],['Advance Off','Advance Off — Use in Advance']])form.elements.kind.add(new Option(label,value));
     const balanceHint=document.createElement('p');balanceHint.className='small';balanceHint.id='roster-paid-hint';form.elements.kind.parentElement.after(balanceHint);
@@ -518,7 +505,7 @@
         return '"'+(/^[=+@-]/.test(text)?"'":'')+text.replaceAll('"','""')+'"';
       };
       const rows=[['Staff',...names.map((name,i)=>name+' '+add(activeWeek,i))],
-        ...Object.entries(publishedStaff).map(([id,days])=>[staff.find(member=>member.id===id)?.name || id,...days.map(describe)])];
+        ...Object.entries(publishedStaff).map(([id,days])=>[staff.find(member=>member.id===id)?.name || id,...days.map((day,i)=>publishedVisibleDays.includes(i)?describe(day):'Not published yet')])];
       const url=URL.createObjectURL(new Blob(['\uFEFF'+rows.map(row=>row.map(quote).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
       const link=document.createElement('a');
       link.href=url;
@@ -544,8 +531,8 @@
       const index=roster.days.findIndex((day,i)=>day?.kind==='Shift'&&!eventDay(day)&&add(week,i)>=dubaiDate());
       $('roster-next').textContent=index<0?'':'Next scheduled shift in this week: '+names[index]+' · '+describe(roster.days[index]);
       $('roster-days').innerHTML=names.map((name,i)=>{
-        const date=add(week,i), day=roster.days[i];
-        return '<div class="card" data-schedule-date="'+date+'"><strong>'+name+' '+shortDate(date)+'</strong><p>'+esc(describe(day))+'</p>'+
+        const date=add(week,i), day=roster.days[i],notPublished=Array.isArray(roster.published_days)&&!roster.published_days.includes(i);
+        return '<div class="card" data-schedule-date="'+date+'"><strong>'+name+' '+shortDate(date)+'</strong><p>'+esc(notPublished?'Not published yet':describe(day))+'</p>'+
           (day?.note?'<small>'+esc(day.note)+'</small>':'')+'</div>';
       }).join('');
       $('roster-week-note').textContent=roster.notes || '';
