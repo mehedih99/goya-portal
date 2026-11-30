@@ -4,10 +4,8 @@
   const form = $('editor');
   const sources = {
     sales: ['Sales by Branch','https://console.foodics.com/reports/sales-by-branch'],
-    stock: ['Inventory Control','https://console.foodics.com/reports/inventory-control'],
     payments: ['Payments','https://console.foodics.com/reports/payments'],
-    suppliers: ['Suppliers','https://bi.foodics.com/home/dashboards/suppliers'],
-    types: ['Order Type','https://console.foodics.com/reports/sales-by-branch?group_by=order_type'],
+    suppliers: ['Supplier Summary (optional)','https://bi.foodics.com/home/dashboards/suppliers'],
   };
   const partners = ['Talabat','Keeta','Noon Food','Deliveroo'];
   const processors = ['Network POS','Qlub','Beanz'];
@@ -158,20 +156,17 @@
       if (key==='suppliers') throw Error('The Supplier CSV has no rows.');
       throw Error('The CSV has no report rows.');
     }
-    function cell(row,name) {
-      if (!(name in row)) throw Error('Missing CSV column '+name+'.');
-      return row[name];
-    }
+    function cell(row,name){const normalize=v=>String(v).trim().toLowerCase().replace(/[ _-]+/g,' ');const key=Object.keys(row).find(k=>normalize(k)===normalize(name));if(key==null)throw Error('Missing CSV column '+name+'.');return row[key];}
     function matchBranch(value) {const expected=reportLabels.foodics||(operationId==='00000000-0000-0000-0000-000000000001'?'Goya Cafe-Jarir Bookstore':'');return expected&&normalized(value).replace(/\s+/g,' ')===normalized(expected).replace(/\s+/g,' ');}
     const branchColumn = {sales:'Branch',stock:'Branch',suppliers:('BRANCH_NAME' in rows[0]?'BRANCH_NAME':('Branch' in rows[0]?'Branch':null)),types:'Branch'}[key];
     const selected = branchColumn ? rows.filter(r=>matchBranch(cell(r,branchColumn))) : rows;
     if (!selected.length) throw Error('The CSV does not contain the configured Foodics branch. Check P&L Settings and the selected Branch / Event.');
     const read = (row,key)=>num(cell(row,key),key);
     const total = key=>sum(selected.map(row=>read(row,key)));
-    if (key==='sales') {
-      if (selected.length!==1 || 'Order Type' in selected[0]) throw Error('Upload the branch summary without Order Type grouping.');
-      const row=selected[0];
-      return {net:read(row,'Net Sales'),gross:read(row,'Gross Sales Without Tax'),discount:read(row,'Discount Amount'),returns:read(row,'Return Amount')};
+    if(key==='sales'){
+      if(selected.length!==1||Object.keys(selected[0]).some(k=>normalized(k)==='order type'))throw Error('Upload Sales by Branch summary, not Order Type grouping.');
+      const row=selected[0],optional=(key,fallback=0)=>{try{return read(row,key);}catch(e){if(e.message.startsWith('Missing CSV'))return fallback;throw e;}};
+      return {net:read(row,'Net Sales'),cost:read(row,'Cost'),gross:optional('Gross Sales Without Tax',optional('Gross Sales')),discount:optional('Discount Amount',optional('Discounts')),returns:optional('Return Amount',optional('Returns')),tax:optional('Taxes')};
     }
     if (key==='stock') {
       if (selected.every(r=>read(r,'Closing Quantity')===0 && read(r,'Closing Cost')===0) &&
@@ -183,7 +178,7 @@
         returnTransfer:total('Return Transfer Cost'),items:selected.map(row=>({sku:String(cell(row,'SKU')).trim().toLowerCase(),name:cell(row,'Name'),opening:read(row,'Opening Cost'),purchase:read(row,'Purchasing Cost'),returns:read(row,'Return to Supplier Cost'),closing:read(row,'Closing Cost'),transferIn:read(row,'Transfer Receiving Cost'),transferOut:read(row,'Transfer Sending Cost'),returnTransfer:read(row,'Return Transfer Cost')}))};
     }
     if(key==='suppliers'){
-      const detail='ITEM_SKU' in selected[0];if(detail&&!('ITEM_NAME' in selected[0]))throw Error('Missing CSV column ITEM_NAME.');
+      const detail='ITEM_SKU' in selected[0];if(detail)throw Error('Choose Supplier Summary CSV. Item details are not required for this P&L.');if(detail&&!('ITEM_NAME' in selected[0]))throw Error('Missing CSV column ITEM_NAME.');
       return {format:detail?'items':'summary',branch_in_file:!!branchColumn,rows:selected.map(row=>({code:String(cell(row,'SUPPLIER_CODE')).trim(),supplier:String(cell(row,'SUPPLIER_NAME')).trim(),sku:detail?String(cell(row,'ITEM_SKU')).trim().toLowerCase():null,name:detail?String(cell(row,'ITEM_NAME')).trim():'',purchase:read(row,'PURCHASING_COST'),returns:read(row,'RETURN_TO_SUPPLIER_COST')}))};
     }
     const label=key==='types'?'Order Type':'Payment Method';
@@ -256,7 +251,7 @@
       return;
     }
     const n=Number(input.value);
-    output.value=fromCharge?rounded(n/base*100):rounded(base*n/100);
+    output.value=fromCharge?rounded(n/base*100):(row.rate.startsWith('processor')?GoyaPnlBasic.feeAmount(base,n):rounded(base*n/100));
   }
   function syncFees(){feeRows.forEach(syncFee);}
   function readFee(row){
@@ -277,6 +272,7 @@
   const getValue = (name,fallback=0) => val(name)==='' ? fallback : num(val(name),name);
   const getImport = (data,key) => data.imports[key]?.data;
   function metrics(data) {
+    if(data.version===6){const m=GoyaPnlBasic.calculate(data);return {sales:{net:m.revenue},cogs:m.cost,expenses:m.expenses,profit:m.profit,basic:m};}
     const sales=getImport(data,'sales');
     const accounting=data.version===5?GoyaPnlReconcile.calculate(data):null;const stock=accounting?accounting.stock:{...getImport(data,'stock')};if(data.opening&&!accounting)stock.opening=data.opening.value;
     const payment=getImport(data,'payments') || {};
@@ -309,17 +305,17 @@
     const end=period==='month'&&d&&!isNaN(d)?new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).toISOString().slice(0,10):val('end');
     if(!start||!end||end<start||start.slice(0,7)!==end.slice(0,7))throw Error('Choose valid dates within one month.');return {period,start,end};
   }
-  function rawDraft(){const fields={};for(const el of form.elements)if(el.name&&el.type!=='file')fields[el.name]=el.type==='checkbox'?el.checked:el.value;return {version:5,raw:true,...periodRange(),fields,imports:structuredClone(imports),labels:reportLabels};}
+  function rawDraft(){const fields={};for(const el of form.elements)if(el.name&&el.type!=='file')fields[el.name]=el.type==='checkbox'?el.checked:el.value;return {version:6,raw:true,...periodRange(),fields,fee_modes:Object.fromEntries(feeMode),imports:structuredClone(imports),labels:reportLabels,supplier_paid:readSupplierPaid(),supplier_adjustments:readSupplierAdjustments()};}
   function collect(){
-    const range=periodRange();if(!imports.sales||!imports.stock)throw Error('Sales by Branch and Inventory Control CSVs are required.');
-    const payouts=partners.map((name,i)=>{const sales=getValue('statement'+i),payout=getValue('payout'+i),reflected=getValue('reflected'+i),deduction=rounded(sales-payout);
-      if(payout>sales||reflected>deduction)throw Error(name+': payout must not exceed statement sales; already-reflected deductions must not exceed total deductions.');
-      return {name,sales,payout,deduction,reflected,expense:rounded(deduction-reflected),rate:sales?rounded(deduction/sales*100):null};});
-    const opening=openingFor(range.start);const result={version:5,branch_id:operationId,purchase_source:val('purchase_source'),opening_source:val('opening_source'),classifications:readCategories(),...range,labels:{...reportLabels,branch:GoyaBranches.current().name},imports:structuredClone(imports),opening,
-      payouts,delivery:payouts.map(r=>[r.sales,0,0,{charge:r.expense}]),processing:processors.map((_,i)=>readFee(feeRows[partners.length+i])),
-      costs:costs.map((_,i)=>getValue('cost'+i)),costTypes:costs.map((_,i)=>val('costType'+i)),manager:reportLabels.manager,suggestions:val('suggestions').trim(),
-      source_note:'Imported for the selected branch and period; source export filters must match.'};
-    for(const [key,source]of Object.entries(imports)){if(source.scope&&(source.scope.start!==range.start||source.scope.end!==range.end||source.scope.branch!==operationId))throw Error(sources[key][0]+': source was imported for another branch/date range. Re-upload the matching export.');}result.accounting=GoyaPnlReconcile.calculate(result);const prior=matching(result,-1);result.comparison={previous:prior?comparisonValues(metrics(prior)):null,trend:Array.from({length:6},(_,i)=>{const offset=i-5,old=offset?matching(result,offset):result;return [month(shift(result.start,offset)),old?metrics(old).profit:null];})};return result;
+    const range=periodRange();if(!imports.sales)throw Error('Upload Sales by Branch CSV with Net Sales and Cost.');
+    const payouts=partners.map((name,i)=>({name,sales:getValue('statement'+i),payout:getValue('payout'+i),reflected:getValue('reflected'+i)}));
+    const chosenImports=Object.fromEntries(Object.entries(imports).filter(([key])=>key in sources));
+    for(const [key,source]of Object.entries(chosenImports))if(source.scope&&(source.scope.start!==range.start||source.scope.end!==range.end||source.scope.branch!==operationId))throw Error(sources[key][0]+': re-upload the matching branch/date export.');
+    const result={version:6,branch_id:operationId,cost_basis:'foodics_sales_cost',...range,labels:{...reportLabels,branch:GoyaBranches.current().name},imports:structuredClone(chosenImports),payouts,
+      processing:processors.map((_,i)=>readFee(feeRows[partners.length+i])),costs:costs.map((_,i)=>getValue('cost'+i)),costTypes:costs.map((_,i)=>val('costType'+i)),
+      supplier_paid:readSupplierPaid(),supplier_adjustments:readSupplierAdjustments(),manager:reportLabels.manager,suggestions:val('suggestions').trim()};
+    const m=GoyaPnlBasic.calculate(result);result.payouts=m.delivery;
+    const prior=matching(result,-1);result.comparison={previous:prior?comparisonValues(metrics(prior)):null,trend:Array.from({length:6},(_,i)=>{const offset=i-5,old=offset?matching(result,offset):result;return [month(shift(result.start,offset)),old?metrics(old).profit:null];})};return result;
   }
 
   function chart(rows) {
@@ -358,6 +354,7 @@
   }
   function month(s) {return dateOf(s).toLocaleDateString('en-GB',{month:'short',year:'numeric',timeZone:'UTC'});}
   function render(data) {
+    if(data.version===6)return renderBasic(data);
     const m=metrics(data), {sales,stock,delivery,fees,cogs,deliveryFees,payFees,expenses,profit}=m;
     const previous=matching(data,-1);
     const prev=data.comparison?data.comparison.previous:(previous?metrics(previous):null);
@@ -466,7 +463,7 @@
     if(dirty&&!confirm('Leave unsaved changes? Save Draft first if needed.'))return;
     reset();editing=row;renderedRow=view?row:null;frozen=view;draftRevision=history.find(r=>r.status==='draft'&&r.start_date===row.start_date&&r.end_date===row.end_date)?.updated_at||null;
     const data=row.payload;imports=structuredClone(data.imports||{});field('start').value=row.start_date;field('end').value=row.end_date;field('period').value=data.period||'month';field('month').value=row.start_date.slice(0,7);lockPeriod();useLabels({...data.labels,manager:data.manager||data.labels?.manager});updatePurchaseUI(data);
-    if(data.raw){for(const [k,v]of Object.entries(data.fields||{})){const el=field(k);if(el){if(el.type==='checkbox')el.checked=!!v;else el.value=v;}}showFeeBases();syncPartners();current=null;}
+    if(data.raw){for(const [k,v]of Object.entries(data.fields||{})){const el=field(k);if(el){if(el.type==='checkbox')el.checked=!!v;else el.value=v;}}for(const r of feeRows){const mode=data.fee_modes?.[r.rate];if(mode==='charge'||mode==='rate')feeMode.set(r.rate,mode);else if(val(r.charge)!=='')feeMode.set(r.rate,'charge');}showFeeBases();syncFees();syncPartners();current=null;}
     else{
       const saved=metrics(data);
       if(data.version>=4)data.payouts.forEach((r,i)=>{field('statement'+i).value=r.sales;field('payout'+i).value=r.payout;field('reflected'+i).value=r.reflected;});
@@ -474,9 +471,9 @@
       data.processing.forEach((entry,i)=>{const r=feeRows[partners.length+i];if(Array.isArray(entry)||entry?.charge!=null){feeMode.set(r.rate,'charge');field(r.charge).value=Array.isArray(entry)?saved.fees[i].fee:entry.charge;}else field(r.rate).value=typeof entry==='number'?entry:entry.rate;});
       data.costs.forEach((v,i)=>{field('cost'+i).value=v;field('costType'+i).value=data.costTypes?.[i]||'estimated';});field('suggestions').value=data.suggestions||'';
       for(const [k,v]of Object.entries(data.review||{}))if(field(k))field(k).checked=v;
-      showFeeBases();syncFees();syncPartners();current=structuredClone(data);render(current);
+      showFeeBases();syncFees();syncPartners();if(data.version===6)updatePurchaseUI(data);current=structuredClone(data);render(current);
     }
-    for(const [key,file]of Object.entries(imports))$('file-'+key).textContent=file.name+' (saved)';
+    for(const [key,file]of Object.entries(imports))if($('file-'+key))$('file-'+key).textContent=file.name+' (saved)';
     form.querySelectorAll('input,select,textarea').forEach(el=>el.disabled=view);$('draft').disabled=view;$('save').disabled=view||!current;$('email').disabled=!view||row.status!=='submitted';dirty=false;updateOpeningHint();form.scrollIntoView();
   }
 
@@ -500,7 +497,7 @@
   async function saveDraft(){if(frozen)return;if(readingFiles)throw Error('Wait for CSV uploads to finish before saving or switching branches.');const payload=rawDraft();const saved=await api('draft',{payload,expected:draftRevision});draftRevision=saved.updated_at;dirty=false;await refresh();status('Draft saved privately for this branch and period.');}
   $('draft').onclick=()=>run(saveDraft);
   $('save').onclick=()=>run(async()=>{
-    if(!current||frozen)return;const payload=collect();if(payload.accounting.pending.length)throw Error('Choose a category for Misc. Expenses before submitting.');
+    if(!current||frozen)return;const payload=collect();
     const m=metrics(payload);if(!confirm('Submit '+GoyaBranches.current().name+' P&L for '+payload.start+' to '+payload.end+'? Operating result AED '+amount(m.profit)+'. Existing revisions remain in history.'))return;
     const base=Math.max(0,...history.filter(r=>r.status==='submitted'&&r.start_date===payload.start&&r.end_date===payload.end).map(r=>r.revision));const row=await api('submit',{payload,key:submitKey,expected:draftRevision,base});dirty=false;await refresh();edit(row,{view:true});status('Submitted as Revision '+row.revision+'. History and earlier versions are preserved.');
   });
@@ -536,18 +533,22 @@
   async function fingerprint(text){const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));return [...new Uint8Array(bytes)].map(b=>b.toString(16).padStart(2,'0')).join('');}
   function comparisonValues(m){return {sales:{net:m.sales.net},cogs:m.cogs,expenses:m.expenses,profit:m.profit};}
   function openingFor(start){const base=(workspace.opening||[]).find(r=>r.effective_on===start);if(base)return {value:Number(base.opening_cost),source:base.source_name,sha256:base.sha256,effective_on:start,kind:'verified_reference',item_opening:base.item_opening||{}};return null;}
-  function updateOpeningHint(){let text='Opening inventory comes from the selected period’s Foodics Opening Cost. It is never added twice.';try{const range=periodRange(),base=openingFor(range.start);if(base)text='Opening inventory reference: '+base.source+' · '+base.effective_on+' · AED '+amount(base.value)+'. Opening Cost replaces the period CSV opening; it is not added on top.';}catch{}$('opening-hint').textContent=text;}
-  function readCategories(){const result={};for(const el of document.querySelectorAll('[data-purchase-category]')){const reason=document.querySelector('[data-category-reason="'+CSS.escape(el.dataset.purchaseCategory)+'"]');result[el.dataset.purchaseCategory]={type:el.value,reason:reason?.value.trim()||''};}return result;}
+  function updateOpeningHint(){}
+  function readCategories(){return {};}
+  function readSupplierPaid(){const out={};for(const el of document.querySelectorAll('[data-supplier-paid]'))out[el.dataset.supplierPaid]=el.value===''?null:Number(el.value);return out;}
+  function readSupplierAdjustments(){const out={};for(const el of document.querySelectorAll('[data-supplier-adjustment]'))if(Number(el.value))out[el.dataset.supplierAdjustment]={amount:Number(el.value),reason:'Prior-period Misc. Expenses — November 2026 reference'};return out;}
   function updatePurchaseUI(saved){
-    if(!document.getElementById('purchase-categories'))return;
-    if(Array.isArray(imports.suppliers?.data)){imports.suppliers.data={format:'summary',branch_in_file:false,rows:imports.suppliers.data.map(r=>({code:r.name,supplier:r.name,sku:null,name:'',purchase:r.gross,returns:r.returns}))};}
-    let range;try{range=periodRange();}catch{return;}
-    if(saved){field('purchase_source').value=saved.purchase_source||'auto';field('opening_source').value=saved.opening_source||'reference';}
-    const scopeKey=range.start+':'+range.end+':'+(imports.suppliers?.sha256||'')+':'+(imports.stock?.sha256||'');const model={...range,branch_id:operationId,imports,classifications:saved?.classifications||(categoryScope===scopeKey?readCategories():{})};categoryScope=scopeKey;
-    const rows=GoyaPnlReconcile.candidates(model);document.getElementById('purchase-categories').innerHTML=(imports.suppliers?'<p class="small">Supplier source: '+esc(imports.suppliers.name)+' · '+(imports.suppliers.data.format==='items'?'Item details mapped by supplier and SKU.':'Supplier summary mapped. Upload item detail to classify individual purchases.')+' Branch/date labels come from this workspace when absent in the CSV.</p>':'')+(rows.length?'<details><summary>Purchase categories · '+rows.length+' items</summary><p class="small">Ingredients use Inventory / COGS. Misc. Expenses needs a category. Supplier expenses classified here are added once; do not enter them again in Operating expenses. Opening-balance entries are excluded from purchases and must already be reflected in your chosen opening stock.</p><div class="pnl-scroll"><table><thead><tr><th>Item</th><th>Net purchase</th><th>Category</th><th>Note</th></tr></thead><tbody>'+rows.map(r=>{const auto=GoyaPnlReconcile.oldMisc(model,r),type=GoyaPnlReconcile.category(model,r);return '<tr><td>'+esc(r.name)+'<br><small>'+esc(r.sku)+'</small></td><td>'+amount(r.purchase-r.returns)+'</td><td><select data-purchase-category="'+esc(r.sku)+'" name="category_'+esc(r.sku)+'" '+(auto?'disabled':'')+'>'+[['pending','Choose category'],['inventory','Inventory / COGS'],['expense','Operating expense'],['opening','Opening balance entry'],['exclude','Exclude from this period']].map(([v,n])=>'<option value="'+v+'" '+(v===type?'selected':'')+'>'+n+'</option>').join('')+'</select></td><td><input name="reason_'+esc(r.sku)+'" data-category-reason="'+esc(r.sku)+'" value="'+esc(auto?'Prior-period opening entry — excluded for November 2026 only':model.classifications[r.sku]?.reason||'')+'" '+(auto?'readonly':'')+' maxlength="300"></td></tr>';}).join('')+'</tbody></table></div></details>':'');
+    const node=$('supplier-payments');if(!node)return;let range;try{range=periodRange();}catch{return;}
+    const scopeKey=range.start+':'+range.end+':'+(imports.suppliers?.sha256||'');const paid=saved?.supplier_paid||(categoryScope===scopeKey?readSupplierPaid():{});categoryScope=scopeKey;
+    if(!imports.suppliers){node.replaceChildren();return;}
+    const rows=GoyaPnlBasic.suppliers({imports,supplier_paid:{},supplier_adjustments:{}});const rules=workspace.supplier_reference_v6||[];
+    node.innerHTML='<h3>Supplier purchases and actual payments</h3><p class="small">Purchases come from the CSV. Enter actual paid amounts separately; leave blank if unknown. Payments may include older balances, so they may exceed this period’s purchases. Neither column is deducted again from P&L.</p><div class="pnl-scroll"><table><thead><tr><th>Supplier</th><th>Net purchases</th><th>Prior-period amount</th><th>Actual paid (AED)</th></tr></thead><tbody>'+rows.map(r=>{
+      const rule=rules.find(x=>x.start_date===range.start&&x.end_date===range.end&&x.supplier_code===r.code&&Math.abs(Number(x.purchases)-r.purchases)<.01&&Math.abs(Number(x.returns)-r.returns)<.01);const adjustment=Number(rule?.excluded||0);
+      return '<tr><th>'+esc(r.name)+'</th><td>'+amount(r.net-adjustment)+'</td><td>'+amount(adjustment)+'<input type="hidden" data-supplier-adjustment="'+esc(r.code)+'" value="'+adjustment+'"></td><td><input type="number" min="0" step="0.01" name="paid_'+esc(r.code)+'" data-supplier-paid="'+esc(r.code)+'" value="'+esc(paid[r.code]??'')+'" placeholder="Unknown" aria-label="'+esc(r.name)+' actual paid"></td></tr>';}).join('')+'</tbody></table></div><p class="small">Any November 2026 prior-period adjustment is applied only to a matching verified supplier summary. Original export totals remain saved. It does not alter Foodics Sales Cost.</p>';
   }
+
   function accountingDetails(a){return '<section class="pnl-cost-reconciliation"><h3>COGS calculation</h3>'+table(['Component','AED'],[['Opening inventory',a.stock.opening],['Purchases — '+(a.purchase_source==='supplier_items'?'Supplier item detail':'Inventory Control'),a.stock.purchase],['Supplier returns',-a.stock.returns],['Net transfers',a.stock.transferIn+a.stock.returnTransfer-a.stock.transferOut],['Closing inventory',-a.stock.closing],['Total COGS estimate',a.cogs]].map(([k,v])=>[k,amount(v)]))+'<p>Supplier statement total: AED '+amount(a.raw_supplier_total)+' · Excluded / reclassified purchases: AED '+amount(a.excluded_net)+' · Reclassified operating expenses: AED '+amount(a.extra_expense)+'. Excluded source rows remain in report records.</p>'+(a.warnings.length?'<div class="pnl-callout"><strong>Provisional — reconciliation needed</strong><ul>'+a.warnings.map(w=>'<li>'+esc(w)+'</li>').join('')+'</ul></div>':'')+'</section>';}
-  function isProvisional(data){return !!(data.costTypes?.some(t=>t==='estimated')||(data.version===5&&GoyaPnlReconcile.calculate(data).warnings.length));}
+  function isProvisional(data){if(data.version===6)return GoyaPnlBasic.calculate(data).provisional;return !!(data.costTypes?.some(t=>t==='estimated')||(data.version===5&&GoyaPnlReconcile.calculate(data).warnings.length));}
   function appendReportDetails(data){
     const banner=document.createElement('div');banner.className='pnl-report-banner';const provisional=isProvisional(data);
     banner.innerHTML='<strong>'+(frozen?'Submitted · Revision '+(renderedRow?.revision||'Legacy'):'Draft preview')+'</strong>'+(provisional?' · Provisional — includes estimates or unresolved source differences':'')+(data.costTypes?.some(t=>t==='estimated')?'<p>Expenses marked Estimated are approximate and may be revised when confirmed figures are available.</p>':'');
@@ -560,14 +561,18 @@
     if(!current)throw Error('Generate or open a report first.');if(!window.html2canvas||!window.jspdf)throw Error('PDF tools did not load. Refresh and retry.');
     const before=scrollY,pdf=new jspdf.jsPDF({unit:'mm',format:'a4',compress:true});const clone=$('preview').cloneNode(true);clone.id='pnl-pdf-export';clone.hidden=false;clone.style.cssText='position:absolute;left:-12000px;top:0;width:830px;max-width:none;background:white;color:#202821';document.body.append(clone);
     try{await document.fonts.ready;const sections=[...clone.querySelectorAll('.pnl-sheet')],meta=clone.querySelector('.pnl-report-meta');clone.querySelectorAll('details').forEach(d=>d.open=false);if(meta)sections[sections.length-1].append(meta);
-      for(let i=0;i<sections.length;i++){const canvas=await html2canvas(sections[i],{scale:1.5,backgroundColor:'#ffffff',logging:false,windowWidth:1100});const image=canvas.toDataURL('image/jpeg',0.88),w=190,h=canvas.height/canvas.width*w,usable=277;
-        let y=0;while(y<h){if(i||y)pdf.addPage();pdf.addImage(image,'JPEG',10,10-y,w,h,undefined,'FAST');pdf.setFillColor(255,255,255);pdf.rect(0,0,210,9,'F');pdf.rect(0,287,210,10,'F');pdf.setFontSize(8);pdf.setTextColor(80);pdf.text('P&L | '+current.start+' to '+current.end+' | '+(renderedRow?.revision?'Revision '+renderedRow.revision:'Draft'),10,293);y+=usable;}}
+      for(let i=0;i<sections.length;i++){const canvas=await html2canvas(sections[i],{scale:1.5,backgroundColor:'#ffffff',logging:false,windowWidth:1100});const width=190,maxPixels=Math.floor(canvas.width*277/width),sectionBox=sections[i].getBoundingClientRect(),scale=canvas.height/sectionBox.height;
+        const rowBoxes=[...sections[i].querySelectorAll('tr')].map(row=>{const box=row.getBoundingClientRect();return {top:Math.floor((box.top-sectionBox.top)*scale),bottom:Math.ceil((box.bottom-sectionBox.top)*scale)};});
+        let at=0;while(at<canvas.height){let stop=Math.min(at+maxPixels,canvas.height);const crossing=rowBoxes.find(row=>row.top<stop&&row.bottom>stop&&row.top>at+20);if(crossing)stop=crossing.top;
+          if(i||at)pdf.addPage();const piece=document.createElement('canvas');piece.width=canvas.width;piece.height=stop-at;piece.getContext('2d').drawImage(canvas,0,at,canvas.width,piece.height,0,0,canvas.width,piece.height);pdf.addImage(piece.toDataURL('image/jpeg',0.88),'JPEG',10,10,width,piece.height/canvas.width*width,undefined,'FAST');
+          pdf.setFontSize(8);pdf.setTextColor(80);pdf.text('P&L | '+current.start+' to '+current.end+' | '+(renderedRow?.revision?'Revision '+renderedRow.revision:'Draft'),10,293);at=stop;}}
+
       return pdf;
     }finally{clone.remove();scrollTo(0,before);}
   }
   function pdfName(){return (current.labels?.branch||'GOYA').replace(/[^a-z0-9]+/gi,'_')+'_P&L_'+current.start+'_'+current.end+'_R'+(renderedRow?.revision||'Draft')+'.pdf';}
   async function downloadPdf(){const pdf=await makePdf();pdf.save(pdfName());status('PDF downloaded for the displayed report version.');}
-  function emailText(){const branch=current.labels?.branch||'GOYA',period=current.start+' to '+current.end,estimated=isProvisional(current),hasEstimates=current.costTypes?.some(t=>t==='estimated'),needsReconciliation=current.version===5&&GoyaPnlReconcile.calculate(current).warnings.length>0;return 'Dear Owner,\n\nPlease find attached the '+branch+' P&L Report for the period '+period+', submitted for your review.\n\nThe report summarises revenue, cost of goods sold, operating expenses, and the resulting '+(estimated?'estimated ':'')+'operating profit or loss.\n\n'+(hasEstimates?'Please note that rent, utilities, and any other expenses marked Estimated have been approximated where confirmed figures were unavailable. These estimates are identified in the report, and the reported result remains provisional pending confirmation of actual expenses.\n\n':'')+(needsReconciliation?'Inventory or purchase sources contain differences requiring reconciliation. The report identifies these differences, and the result remains provisional until they are resolved.\n\n':'')+'Management comments and recommendations, where provided, are included within the attached report.\n\nPlease let us know if you require any clarification or further supporting information.\n\nKind regards,\nGOYA Management';}
+  function emailText(){const branch=current.labels?.branch||'GOYA',period=current.start+' to '+current.end,estimated=current.version===6||isProvisional(current),hasEstimates=current.costTypes?.some(t=>t==='estimated'),needsReconciliation=current.version===5&&GoyaPnlReconcile.calculate(current).warnings.length>0;return 'Dear Owner,\n\nPlease find attached the '+branch+' P&L Report for the period '+period+', submitted for your review.\n\nThe report summarises revenue, cost of goods sold, operating expenses, and the resulting '+(estimated?'estimated ':'')+'operating profit or loss.\n\n'+(current.version===6?'Cost of Sales is based on Foodics sales records. Supplier purchases and payments are presented separately in the attached report.\n\n':'')+(hasEstimates?'Please note that rent, utilities, and any other expenses marked Estimated have been approximated where confirmed figures were unavailable. These estimates are identified in the report, and the reported result remains provisional pending confirmation of actual expenses.\n\n':'')+(needsReconciliation?'Inventory or purchase sources contain differences requiring reconciliation. The report identifies these differences, and the result remains provisional until they are resolved.\n\n':'')+'Management comments and recommendations, where provided, are included within the attached report.\n\nPlease let us know if you require any clarification or further supporting information.\n\nKind regards,\nGOYA Management';}
   async function emailReport(){
     if(!frozen||renderedRow?.status!=='submitted')throw Error('Open a submitted report before emailing.');const owner=workspace.settings?.value?.owner;if(!owner)throw Error('Add the owner email in P&L Settings, then save settings.');
     const node=document.createElement('dialog');node.className='card pnl-email-preview';const subject=current.labels.branch+' | P&L Report | '+dateOf(current.start).toLocaleDateString('en-GB',{month:'long',year:'numeric',timeZone:'UTC'})+' | Revision '+renderedRow.revision;
@@ -577,6 +582,21 @@
   for(const k of ['month','start','end','period'])field(k).addEventListener('change',()=>{updateOpeningHint();updatePurchaseUI();});
   window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
   GoyaBranches.guard(async()=>{if(readingFiles)throw Error('Wait for CSV uploads to finish.');if(dirty&&!frozen)await saveDraft();});
+
+  function renderBasic(data){
+    const m=GoyaPnlBasic.calculate(data),labels=clean(data.labels),prev=data.comparison?.previous,monthName=dateOf(data.start).toLocaleDateString('en-GB',{month:'long',year:'numeric',timeZone:'UTC'});
+    const head=title=>'<header><div class="pnl-heading"><strong>'+esc(labels.branch)+' / '+esc(labels.location)+'</strong><span class="pnl-period">'+monthName+'</span></div><h1>'+title+'</h1><p class="pnl-caption">'+esc(data.start)+' to '+esc(data.end)+' · AED · Net sales excluding VAT</p></header>';
+    const statusLabel=frozen?'Submitted · Revision '+(renderedRow?.revision||''):'Draft preview';
+    const note='<div class="pnl-report-banner"><strong>'+statusLabel+' · Estimated management P&amp;L</strong><p>Cost of Sales is taken directly from the Foodics Sales by Branch report. Opening inventory, supplier purchases and supplier payments are not added to it.</p>'+(m.provisional?'<p>Expenses marked Estimated are approximate; the operating result is provisional until those expenses are confirmed.</p>':'')+'</div>';
+    const footer='<p class="pnl-caption">'+esc(labels.branch)+' · '+esc(data.start)+' to '+esc(data.end)+' · AED</p>';
+    const kpi=(name,value)=>'<div>'+esc(name)+'<strong>'+value+'</strong></div>';
+    const statement=[['Net Sales',m.revenue],['Cost of Sales — as reported by Foodics',m.cost],['Gross Profit',m.grossProfit],['Delivery partner deductions',m.deliveryTotal],['Payment processing fees',m.paymentTotal],...costs.map((name,i)=>[name+(data.costTypes[i]==='estimated'?' (Estimated)':''),GoyaPnlBasic.round(data.costs[i])]),['Total operating expenses and fees',m.expenses],['Estimated Operating Profit / (Loss)',m.profit]];
+    const supplierTable=m.suppliers.length?table(['Supplier','Purchases in export','Prior-period adjustment','Net purchases','Actual paid'],m.suppliers.map(r=>[r.name,amount(r.purchases-r.returns),amount(r.adjustment),amount(r.net),r.paid==null?'Not provided':amount(r.paid)]).concat([['Total',amount(sum(m.suppliers.map(r=>r.purchases-r.returns))),amount(sum(m.suppliers.map(r=>r.adjustment))),amount(sum(m.suppliers.map(r=>r.net))),amount(m.supplierPaid)+(m.paidMissing?' (provided amounts only)':'')]])):'<p>No supplier summary included.</p>';
+    $('preview').innerHTML='<section class="pnl-sheet">'+head('P&L')+note+'<div class="pnl-summary">'+kpi('Net Sales',amount(m.revenue))+kpi('Estimated Operating Profit',amount(m.profit))+kpi('Operating Margin',m.margin==null?'N/A':m.margin.toFixed(2)+'%')+'</div><h2>Operating statement</h2>'+table(['Description','AED','% of Net Sales'],statement.map(([name,n])=>[name,amount(n),margin(n,m.revenue)]))+
+      '<p><strong>Operating margin: '+(m.margin==null?'N/A':m.margin.toFixed(2)+'%')+'</strong></p><h2>Previous month comparison</h2>'+(prev?table(['Metric','Current','Previous'],[['Net Sales',amount(m.revenue),amount(prev.sales.net)],['Cost of Sales',amount(m.cost),amount(prev.cogs)],['Operating Profit',amount(m.profit),amount(prev.profit)]]):'<p>No previous P&L report saved for comparison.</p>')+footer+'</section>'+
+      '<section class="pnl-sheet">'+head('P&L · Supporting summary')+'<h2>Delivery partners</h2>'+table(['Partner','Statement sales','Net payout','Total deductions','Effective %','Already in Foodics','P&L expense'],m.delivery.map(r=>[r.name,amount(r.sales),amount(r.payout),amount(r.deduction),r.rate==null?'N/A':r.rate+'%',amount(r.reflected),amount(r.expense)]))+'<p class="pnl-caption">Combined deductions are not commission alone. Amounts already reflected in Foodics net sales are excluded from P&L expenses.</p><h2>Payment processing fees</h2>'+table(['Provider','AED'],processors.map((name,i)=>[name,amount(m.paymentFees[i])]))+footer+'</section><section class="pnl-sheet">'+head('P&L · Supplier summary')+supplierTable+'<p class="pnl-caption">Supplier purchases and actual payments are informational. They do not reduce profit a second time. Blank payment amounts mean unknown, not zero.</p>'+(data.suggestions?'<h2>Manager comments</h2><p>'+esc(data.suggestions)+'</p>':'')+(labels.signature?'<img class="pnl-signature" src="'+labels.signature+'" alt="Signature">':'')+'<p><strong>Prepared by '+esc(data.manager)+'</strong></p>'+footer+'</section>';
+    $('preview').hidden=false;$('save').disabled=frozen;$('print').disabled=false;$('email').disabled=!frozen||renderedRow?.status!=='submitted';
+  }
 
   run(async ()=>{
     if(!token){$('pnl-login').hidden=false;status('');return;}

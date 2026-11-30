@@ -7,12 +7,12 @@
   <title>Goya P&amp;L</title>
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="portal-ui.css?v=47.0">
-  <link rel="stylesheet" href="pnl.css?v=supplier1">
+  <link rel="stylesheet" href="pnl.css?v=basic1">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script><script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script><script src="config.js"></script><link rel="stylesheet" href="branches.css?v=2"><script src="branches.js?v=event-access1"></script>
   <script src="portal-ui.js?v=51.0"></script>
-  <script src="pnl-reconcile.js?v=supplier1"></script><script defer src="pnl.js?v=supplier1"></script>
+  <script src="pnl-reconcile.js?v=supplier1"></script><script src="pnl-basic.js?v=basic1"></script><script defer src="pnl.js?v=basic1"></script>
   <link rel="stylesheet" href="management-theme.css?v=1" media="screen">
 </head>
 <body data-page="admin" data-portal="pnl">
@@ -51,13 +51,13 @@
             <label class="field" id="start-field" hidden>From<input name="start" type="date"></label>
             <label class="field" id="end-field" hidden>To<input name="end" type="date"></label>
           </div>
-          <div class="form-grid"><label class="field">Purchases used for COGS<select name="purchase_source"><option value="auto">Auto — supplier item detail when available</option><option value="supplier_items">Supplier item detail</option><option value="inventory">Inventory Control</option></select></label><label class="field">Opening inventory source<select name="opening_source"><option value="reference">Saved reference when available</option><option value="period">Period Inventory Control</option></select></label></div><p id="opening-hint" class="pnl-callout"></p><div id="uploads" class="form-grid"></div>
-          <p class="muted small">Export all five reports for the same branch and date range. Check that every file covers the period above before saving.</p>
-        <div id="purchase-categories"></div></section>
+          <div id="uploads" class="form-grid"></div>
+          <p class="muted small">Sales by Branch is required and must include Net Sales and Cost. Payments is optional when actual charge amounts are entered. Supplier Summary is optional for supplier purchases and payment reporting. Use exports for this branch and period.</p>
+        <div id="supplier-payments"></div></section>
         <section class="card"><h2>Delivery partners</h2><div class="pnl-scroll"><table id="partners"></table></div><p class="muted small">Enter statement sales and net payout for the same period and tax basis. Total deductions include all differences, not commission alone. Review “Reconciliation” to exclude amounts already deducted in Foodics.</p></section>
         <section class="card"><h2>Payment processing fees</h2><div class="pnl-scroll"><table id="fees"></table></div><p class="muted small">Enter either Fee % or Charge Amount. Rates use gross amounts from the Payments CSV.</p></section>
         <section class="card">
-          <h2>Operating expenses</h2><div id="expenses" class="form-grid"></div>
+          <h2>Operating expenses</h2><p class="small muted">Do not enter supplier purchases or supplier payments here: Cost of Sales already comes from Foodics. Mark approximate expenses Estimated.</p><div id="expenses" class="form-grid"></div>
           <label class="field">Manager suggestions<textarea name="suggestions" maxlength="550" rows="3"></textarea></label>
         </section>
         <div class="pnl-actions">
