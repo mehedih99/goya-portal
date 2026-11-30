@@ -12,7 +12,7 @@
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script><script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script><script src="config.js"></script><link rel="stylesheet" href="branches.css?v=2"><script src="branches.js?v=event-access1"></script>
   <script src="portal-ui.js?v=51.0"></script>
-  <script src="pnl-reconcile.js?v=supplier1"></script><script src="pnl-basic.js?v=basic1"></script><script defer src="pnl.js?v=basic1"></script>
+  <script src="pnl-reconcile.js?v=supplier1"></script><script src="pnl-basic.js?v=basic1"></script><script defer src="pnl.js?v=basic2"></script>
   <link rel="stylesheet" href="management-theme.css?v=1" media="screen">
 </head>
 <body data-page="admin" data-portal="pnl">
@@ -52,7 +52,7 @@
             <label class="field" id="end-field" hidden>To<input name="end" type="date"></label>
           </div>
           <div id="uploads" class="form-grid"></div>
-          <p class="muted small">Sales by Branch is required and must include Net Sales and Cost. Payments is optional when actual charge amounts are entered. Supplier Summary is optional for supplier purchases and payment reporting. Use exports for this branch and period.</p>
+          <p class="muted small">Sales by Branch is required and must include Net Sales and Cost. Payments is optional when actual charge amounts are entered. Supplier Summary is optional for the purchase amounts reported by Foodics. Use exports for this branch and period.</p>
         <div id="supplier-payments"></div></section>
         <section class="card"><h2>Delivery partners</h2><div class="pnl-scroll"><table id="partners"></table></div><p class="muted small">Enter statement sales and net payout for the same period and tax basis. Total deductions include all differences, not commission alone. Review “Reconciliation” to exclude amounts already deducted in Foodics.</p></section>
         <section class="card"><h2>Payment processing fees</h2><div class="pnl-scroll"><table id="fees"></table></div><p class="muted small">Enter either Fee % or Charge Amount. Rates use gross amounts from the Payments CSV.</p></section>
