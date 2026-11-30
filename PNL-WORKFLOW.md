@@ -1,3 +1,7 @@
+# Current P&L workflow
+
+New reports use the basic Foodics Sales Cost workflow documented in [PNL-BASIC.md](PNL-BASIC.md). The inventory-based notes below describe retained historical versions only.
+
 # P&L workspace
 
 P&L drafts and immutable submitted revisions are separate and scoped to an explicitly validated Branch / Event. Existing legacy reports remain accessible and are never deleted or overwritten. Older clients must refresh before saving. Save Draft accepts incomplete inputs and retains parsed sources, original filenames, hashes and timestamps. Submit requires valid inputs, a preview, optimistic draft/revision checks and an idempotency key. The four manual review checkboxes were removed at the user’s request; source-period consistency and unresolved Misc category checks are automatic. A successful revision retains all earlier submitted snapshots.
