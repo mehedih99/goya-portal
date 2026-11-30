@@ -1,3 +1,7 @@
+# Supplier summary presentation update
+
+The current editor/report shows only supplier name and purchase amount from the original Foodics CSV. Actual Paid inputs, prior-period adjustment and derived net-purchase columns are removed. Stored payment/adjustment metadata remains in earlier snapshots and restored drafts; profit formulas and historical data are unchanged. The sections below document the original basic P&L implementation.
+
 # Basic management P&L — Foodics Sales Cost
 
 The normal editor now has only Sales by Branch, Payments and Supplier Summary uploads. Sales by Branch is required and must include both Net Sales and Cost. Header matching supports both supplied Foodics export variants. Payments is optional when explicit payment charge amounts are entered. Supplier Summary is optional for the supplier purchases/payment schedule. Inventory Control, Inventory Cost Analysis, item-detail and Order Type uploads/source selectors are removed from the normal workflow. Historical reports retain their original view and values; old inventory assets/functions remain solely for compatibility, not as an additional-analysis feature in the new editor.
