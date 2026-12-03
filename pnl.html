@@ -7,12 +7,12 @@
   <title>Goya P&amp;L</title>
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="portal-ui.css?v=47.0">
-  <link rel="stylesheet" href="pnl.css?v=basic1">
+  <link rel="stylesheet" href="pnl.css?v=layout2">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script><script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script><script src="config.js"></script><link rel="stylesheet" href="branches.css?v=2"><script src="branches.js?v=event-access1"></script>
   <script src="portal-ui.js?v=51.0"></script>
-  <script src="pnl-reconcile.js?v=supplier1"></script><script src="pnl-basic.js?v=basic1"></script><script defer src="pnl.js?v=basic2"></script>
+  <script src="pnl-reconcile.js?v=supplier1"></script><script src="pnl-basic.js?v=basic1"></script><script defer src="pnl.js?v=layout2"></script>
   <link rel="stylesheet" href="management-theme.css?v=1" media="screen">
 </head>
 <body data-page="admin" data-portal="pnl">
@@ -64,7 +64,7 @@
           <button type="submit" class="btn accent">Generate preview</button>
           <button type="button" id="draft" class="btn secondary">Save Draft</button><button type="button" id="save" class="btn" disabled>Submit Report</button>
           <button type="button" id="print" class="btn secondary" disabled>Download PDF</button>
-          <button type="button" id="email" class="btn secondary" disabled>Send to Email</button><button type="button" id="new-report" class="btn secondary">New report</button>
+          <button type="button" id="email" class="btn secondary" disabled>Open Email Draft</button><button type="button" id="new-report" class="btn secondary">New report</button>
         </div>
       </form>
       <section id="history" class="card">
