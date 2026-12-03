@@ -61,3 +61,8 @@
 .pnl-report-banner{background:#edf2f7;color:#18324c;padding:1rem;border-radius:10px;margin:.8rem 0}.pnl-report-banner p{margin:.4rem 0}.pnl-cost-reconciliation{margin-top:1rem}.pnl-report-meta{font-size:.8rem}#purchase-categories select{min-width:12rem}#purchase-categories input{min-width:15rem}.pnl-cost-reconciliation .pnl-callout{background:#fff6df;color:#59451d}
 
 #supplier-payments input[type=number]{min-width:9rem}.pnl-summary{gap:1rem}.pnl-summary strong{font-variant-numeric:tabular-nums}.pnl-sheet p{overflow-wrap:anywhere}
+
+/* Compact supporting page keeps the standard monthly report to two A4 sheets. */
+.pnl-compact{padding:22px 30px;font-size:12px}.pnl-compact header{padding:10px 12px}.pnl-compact h1{font-size:26px;margin:8px 0}.pnl-compact h2{font-size:17px;margin:10px 0 6px}.pnl-compact th,.pnl-compact td{padding:4px 6px}.pnl-compact p{margin:5px 0 9px}.pnl-compact .pnl-caption{font-size:11px}.pnl-compact table{margin-bottom:8px}
+.pnl-email-preview::backdrop{background:rgba(8,15,28,.65)}.pnl-email-preview input{width:100%;padding:.7rem}.pnl-email-actions{display:flex;flex-wrap:wrap;gap:.6rem;position:sticky;bottom:0;background:var(--card,#172237);padding:.8rem 0}.pnl-email-actions [hidden]{display:none!important}.pnl-email-actions a[aria-disabled=true]{opacity:.55;cursor:not-allowed}.pnl-email-preview [role=status]{min-height:1.4em}.pnl-email-preview pre{max-height:32vh;overflow:auto}.pnl-email-preview .btn{white-space:normal;text-align:center;text-decoration:none}
+@media(max-width:640px){.pnl-compact{padding:16px 12px;font-size:11px}.pnl-compact h1{font-size:23px}.pnl-compact th,.pnl-compact td{padding:4px 3px}.pnl-email-actions>.btn{flex:1 1 44%}.pnl-email-preview{padding:1rem}}
