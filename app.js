@@ -292,12 +292,14 @@
       .filter(([field])=>field!=='employee_code').map(([field,id])=>[field,$(id).value.trim()]));
     if (profile.last_day && profile.last_day!==staffProfile.last_day &&
         !confirm('Record resignation and deactivate portal access for '+row.name+'?')) return;
+    let createdWelcome=null;const registrationToken=state.token;
     staffSaveBusy=true;
     window.GoyaPeople?.freeze(true);
     $('staffSave').disabled=true;
     $('staffClear').disabled=true;
     try {
       const saved=await rpc('goya_people_save_staff',{p_token:state.token,p_row:row,p_profile:profile,p_expected:staffProfile.updated_at||null});
+      if(!row.id&&saved?.id)createdWelcome={name:row.name,pin:row.pin,token:registrationToken};
       $('staffId').value=saved.id;
       staffProfile=saved.profile;
       await window.GoyaPeople?.uploadPending(saved.id);
@@ -310,6 +312,7 @@
       window.GoyaPeople?.freeze(false);
       $('staffSave').disabled=!staffProfileReady;
       $('staffClear').disabled=false;
+      if(createdWelcome)window.GoyaPeople?.created(createdWelcome);
     }
   }
   async function deleteStaff(id){if(!confirm('Delete this staff?'))return;try{await rpc('admin_delete_staff',{p_token:state.token,p_id:id});await adminLoad();toast('Staff deleted.');}catch(e){toast(e.message,true)}}
@@ -374,10 +377,11 @@
   function downloadTemplate(kind){const row=kind==='master'?{'Name':'','SKU':'','Storage Unit':'','Ingredient Unit':'','Supplier':'','Items Type':''}:{'Name':'','SKU':'','Storage Unit':'','Ingredient Unit':'','Section':''};csv([row],Object.keys(row),kind==='master'?'Master_Items_Template.csv':'Internal_Items_Template.csv');}
   function toggleExportMonth(){$('exportMonthField').classList.toggle('hidden',$('exportRange').value!=='month');}
   async function exportManagementData(){try{const prepared=await window.GoyaEnhancements.prepareExport();if(!prepared)return;excel(prepared.rows,prepared.filename,prepared.dataset);}catch(e){toast(e.message,true)}}
-  async function adminLogout(){await window.GoyaAdminDevice?.logout();window.GoyaRecords?.stop();try{if(state.token)await rpc('logout',{p_token:state.token});}catch{}state.token=null;location.reload();}
+  async function adminLogout(){window.GoyaPeople?.clearMessages();await window.GoyaAdminDevice?.logout();window.GoyaRecords?.stop();try{if(state.token)await rpc('logout',{p_token:state.token});}catch{}state.token=null;location.reload();}
 
   window.GoyaBranches?.guard(async()=>{if(!state.token||!state.user)return;for(const kind of ['order','production','wastage']){const items=operationalDraftItems(kind);if(items.length)await rpc('staff_draft_save',{p_token:state.token,p_kind:kind,p_items:items});}});
-  window.GoyaAdmin={_context:()=>({token:state.token}),refreshStaff:adminLoad,_deviceContext:()=>({rows:state.pwRows,kind:state.pwKind||$('pwKind')?.value,items:state.adminData.internal_items||[]}),_deviceResume:async(token)=>{state.token=token;try{await withTimeout(adminLoad());if(state.token!==token)return;$('adminLogin').classList.add('hidden');$('adminApp').classList.remove('hidden');window.GoyaRecords?.start();}catch(e){if(state.token===token)state.token=null;throw e;}},_deviceLock:()=>{state.token=null;window.GoyaRecords?.stop();$('adminApp').classList.add('hidden');$('adminLogin').classList.remove('hidden');},adminLogin,nav:adminNav,mobileMenu:adminMobile,renderMaster,renderInternal,renderComplaints,loadComplaints,exportComplaintsExcel,deleteSelectedComplaints,editMaster,resetMasterForm,saveMasterItem,editInternal,resetInternalForm,saveInternalItem,deleteItem,editSupplier,resetSupplierForm,saveSupplier,deleteSupplier,editStaff,resetStaffForm,saveStaff,deleteStaff,orderPage,loadAdminOrders,clearOrderFilters,bulkOrderStatus,deleteSelectedOrders,updateOrderQuantity,exportOrdersFoodics,whatsappSupplier,toggleChecks,updateSelectionCount,loadPW,bulkPWStatus,deleteSelectedPW,exportPWFoodics,editInventory,resetInventoryForm,saveInventorySession,deleteInventory,loadInventoryCounts,renderInventoryCounts,deleteSelectedInventoryCounts,exportInventoryFoodics,refreshInventoryResetOptions,resetInventorySubmission,sharedInventoryHistory,editInfo,resetInfoForm,saveInfo,deleteInfo,saveSettings,changeAdminPin,handleUpload,downloadTemplate,toggleExportMonth,exportManagementData,adminLogout};
+  window.GoyaAdmin={_context:()=>({token:state.token}),refreshStaff:adminLoad,_deviceContext:()=>({rows:state.pwRows,kind:state.pwKind||$('pwKind')?.value,items:state.adminData.internal_items||[]}),_deviceResume:async(token)=>{state.token=token;try{await withTimeout(adminLoad());if(state.token!==token)return;$('adminLogin').classList.add('hidden');$('adminApp').classList.remove('hidden');window.GoyaRecords?.start();}catch(e){if(state.token===token)state.token=null;throw e;}},_deviceLock:()=>{window.GoyaPeople?.clearMessages();state.token=null;window.GoyaRecords?.stop();$('adminApp').classList.add('hidden');$('adminLogin').classList.remove('hidden');},adminLogin,nav:adminNav,mobileMenu:adminMobile,renderMaster,renderInternal,renderComplaints,loadComplaints,exportComplaintsExcel,deleteSelectedComplaints,editMaster,resetMasterForm,saveMasterItem,editInternal,resetInternalForm,saveInternalItem,deleteItem,editSupplier,resetSupplierForm,saveSupplier,deleteSupplier,editStaff,resetStaffForm,saveStaff,deleteStaff,orderPage,loadAdminOrders,clearOrderFilters,bulkOrderStatus,deleteSelectedOrders,updateOrderQuantity,exportOrdersFoodics,whatsappSupplier,toggleChecks,updateSelectionCount,loadPW,bulkPWStatus,deleteSelectedPW,exportPWFoodics,editInventory,resetInventoryForm,saveInventorySession,deleteInventory,loadInventoryCounts,renderInventoryCounts,deleteSelectedInventoryCounts,exportInventoryFoodics,refreshInventoryResetOptions,resetInventorySubmission,sharedInventoryHistory,editInfo,resetInfoForm,saveInfo,deleteInfo,saveSettings,changeAdminPin,handleUpload,downloadTemplate,toggleExportMonth,exportManagementData,adminLogout};
 
   document.addEventListener('DOMContentLoaded',()=>{ if(document.body.dataset.page==='staff')$('staffPin')?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();staffLogin();}}); if(document.body.dataset.page==='staff'){state.cart=[];state.prodCart=[];state.wasteCart=[];renderOrderCart();renderStaffCart('production');renderStaffCart('wastage');startRememberedSession();} if(document.body.dataset.page==='admin'){const m=isoMonth();$('pwFrom').value=m+'-01';$('pwTo').value=new Date().toISOString().slice(0,10);$('invSessionMonth').value=m;$('invCountMonth').value=m;$('complaintMonth').value=m;$('exportMonth').value=m;$('staffPinNew').addEventListener('input',e=>e.target.value=e.target.value.replace(/\D/g,'').slice(0,4));} });
 })();
+
