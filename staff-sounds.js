@@ -1,7 +1,7 @@
 /* Soft, generated tones. Audio failures never affect portal actions or saved records. */
 (() => {'use strict';
  let audio=null,owner=null,preferences={notification_sound:true,attendance_sound:true,sound_volume:100},watermark=null,lastNotificationAt=-Infinity;
- const voiceFiles={notification:'notification-ding-dong.wav',in:'check-in.wav',out:'check-out.wav'},voiceBuffers=new Map();
+ const voiceFiles={notification:'deep-pearl-alert.wav',in:'check-in.wav',out:'check-out.wav'},voiceBuffers=new Map();
  const voiceBase=new URL('assets/audio/',document.currentScript?.src||location.href);let activeVoice=null,voiceRequest=0;
  let notificationSource=null,notificationRequest=0;
  function stopVoice(){notificationRequest++;try{notificationSource?.stop();}catch{}notificationSource=null;voiceRequest++;try{activeVoice?.stop();}catch{}activeVoice=null;}
