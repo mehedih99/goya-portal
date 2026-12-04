@@ -1,7 +1,7 @@
 (() => {
  'use strict';
  const $=id=>document.getElementById(id),ctx=()=>window.GoyaStaff?._liveContext?.()||{},esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
- let db,data=null,loading=false,noticeIndex=0,paused=false,noticeTimer=null,tickTimer=null,refreshTimer=null,offset=0,pushBusy=false,pushEnabled=false,registration=null,requestId=0;
+ let db,data=null,loading=false,noticeIndex=0,paused=false,noticeTimer=null,tickTimer=null,refreshTimer=null,offset=0,pushBusy=false,pushEnabled=false,pushEpoch=0,registration=null,requestId=0;
  const mins=n=>{n=Math.max(0,Math.floor(Number(n)||0));return `${Math.floor(n/60)}h ${String(n%60).padStart(2,'0')}m`;};
  const uae=v=>v?new Date(v).toLocaleTimeString('en-AE',{hour:'numeric',minute:'2-digit',timeZone:'Asia/Dubai'}):'—';
  async function rpc(name,args={}){const token=ctx().token;if(!token)throw Error('Please sign in again.');if(!db)db=window.supabase.createClient(GOYA_CONFIG.SUPABASE_URL,GOYA_CONFIG.SUPABASE_ANON_KEY,{auth:{persistSession:false,autoRefreshToken:false}});const {data,error}=await db.rpc(name,{p_token:token,...args});if(error)throw Error(error.message);return data;}
@@ -185,22 +185,36 @@
  }
  function go(id){if(id==='staffHistory')return window.GoyaStaff.openMonthHistory();const btn=document.querySelector(`.nav button[onclick*="'${id}'"]`);window.GoyaStaff.nav(btn,id);if(id==='staffLiveAttendance')window.GoyaLiveAttendance.open();if(id==='staffSchedule')window.GoyaRoster?.open();}
  async function serviceWorker(){if(!('serviceWorker'in navigator))throw Error('This browser does not support reminders.');if(!registration)registration=await navigator.serviceWorker.register('sw.js');return navigator.serviceWorker.ready;}
- async function syncPushState(){const label=$('dashPushStatus');if(!('Notification'in window)||!('PushManager'in window)){label.textContent='Push reminders are not supported here. On iPhone, add this portal to the Home Screen first.';return;}
-  try{const reg=await serviceWorker(),sub=await reg.pushManager.getSubscription();pushEnabled=sub?!!(await rpc('goya_staff_push_state',{p_endpoint:sub.endpoint})).enabled:false;label.textContent=Notification.permission==='denied'?'Notifications are blocked in browser settings.':pushEnabled?'Duty reminders and management notices enabled on this device.':'Notifications are off on this device.';$('dashPushEnable').textContent=pushEnabled?'Disable notifications':'Enable notifications';}catch{label.textContent='Notifications are unavailable. Try again when connected.';}
- }
  function keyBytes(s){const raw=atob(s.replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(raw,c=>c.charCodeAt(0));}
- async function togglePush(){if(pushBusy)return;pushBusy=true;$('dashPushEnable').disabled=true;try{
-  if(!('Notification'in window)||!('PushManager'in window))throw Error('Use a supported browser. On iPhone, add the portal to the Home Screen and open it from there.');
-  if(!pushEnabled){const permission=await Notification.requestPermission();if(permission!=='granted')throw Error('Allow notifications in your device/browser settings to receive reminders.');}
-  const reg=await serviceWorker();let sub=await reg.pushManager.getSubscription();
-  if(pushEnabled){if(sub){await rpc('goya_staff_push',{p_subscription:sub.toJSON(),p_enabled:false});await sub.unsubscribe();}}
-  else{if(!data?.push_public_key)throw Error('Reminders are not configured yet.');if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:keyBytes(data.push_public_key)});await rpc('goya_staff_push',{p_subscription:sub.toJSON(),p_enabled:true});}
-  await syncPushState();
- }catch(e){$('dashPushStatus').textContent=e.message;}finally{pushBusy=false;$('dashPushEnable').disabled=false;}}
- async function logout(){let sub;try{if(pushEnabled){const reg=await serviceWorker();sub=await reg.pushManager.getSubscription();if(sub)await rpc('goya_staff_push',{p_subscription:sub.toJSON(),p_enabled:false});}}catch{}finally{if(sub)try{await sub.unsubscribe();}catch{}stop();}}
- function stop(){data=null;offset=0;window.GoyaRoster?.clearReminder();requestId++;loading=false;clearInterval(tickTimer);clearInterval(refreshTimer);clearInterval(noticeTimer);tickTimer=refreshTimer=noticeTimer=null;}
+ async function syncPushState(){return setupPush(false);}
+ async function togglePush(){return setupPush(true);}
+ async function setupPush(ask){
+  if(pushBusy||!ctx().token)return;const expected=ctx().token,epoch=pushEpoch,same=()=>ctx().token===expected&&pushEpoch===epoch;
+  const label=$('dashPushStatus'),button=$('dashPushAllow');if(!label||!button)return;pushBusy=true;button.disabled=true;button.hidden=true;
+  try{
+   if(!('Notification'in window)||!('PushManager'in window)){label.textContent='Notifications are unavailable here. On iPhone, add GOYA Portal to the Home Screen and open it there.';return;}
+   let permission=Notification.permission;
+   // Ask only from the explicit Allow button, preserving the browser user gesture.
+   if(ask&&permission==='default')permission=await Notification.requestPermission();if(!same())return;
+   if(permission==='denied'){pushEnabled=false;label.textContent='Notifications are blocked. Allow GOYA Portal notifications in your browser/device settings.';return;}
+   if(permission!=='granted'){pushEnabled=false;label.textContent='Allow GOYA notifications once to receive duty reminders and management notices.';button.textContent='Allow notifications';button.hidden=false;return;}
+   const reg=await serviceWorker();if(!same())return;
+   let sub=await reg.pushManager.getSubscription();if(!same())return;
+   if(!sub){if(!data?.push_public_key)throw Error('Notifications are not configured yet. Please try again later.');sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:keyBytes(data.push_public_key)});if(!same())return;}
+   const saved=await rpc('goya_staff_push_state',{p_endpoint:sub.endpoint});if(!same())return;
+   if(!saved?.enabled){await rpc('goya_staff_push',{p_subscription:sub.toJSON(),p_enabled:true});if(!same())return;}
+   pushEnabled=true;label.textContent='Notifications are on for this device. Duty reminders and management notices are enabled.';
+  }catch(error){if(same()){label.textContent=error.message||'Notifications could not connect. Try again when online.';button.textContent='Retry notifications';button.hidden=false;}}
+  finally{if(same()){pushBusy=false;button.disabled=false;}}
+ }
+ async function logout(){pushEpoch++;pushBusy=false;const expected=ctx().token;let sub;
+  try{if('serviceWorker'in navigator&&(pushEnabled||registration||('Notification'in window&&Notification.permission==='granted'))){const reg=await serviceWorker();sub=await reg.pushManager.getSubscription();if(sub&&ctx().token===expected)await rpc('goya_staff_push',{p_subscription:sub.toJSON(),p_enabled:false});}}
+  catch{}finally{if(sub)try{await sub.unsubscribe();}catch{}stop();}
+ }
+ function stop(){pushEpoch++;pushBusy=false;pushEnabled=false;data=null;offset=0;window.GoyaRoster?.clearReminder();requestId++;loading=false;clearInterval(tickTimer);clearInterval(refreshTimer);clearInterval(noticeTimer);tickTimer=refreshTimer=noticeTimer=null;}
  function startTimers(){if(noticeTimer!==null)return;noticeTimer=setInterval(()=>{if(visible()&&!paused&&!$('dashNotice').matches(':hover')&&!$('dashNotice').contains(document.activeElement))step(1);},5000);tickTimer=setInterval(()=>{if(visible())renderClock();},1000);refreshTimer=setInterval(()=>{if(visible())open(true);},90000);}
  function init(){if(!$('staffDashboard'))return;const content=$('dashNoticeContent');content.tabIndex=0;content.setAttribute('aria-label','Notice content. Scroll to read; use Pause to keep this notice.');content.addEventListener('pointerdown',e=>{if(e.pointerType==='touch'){paused=true;$('dashNoticePause').textContent='Play';$('dashNoticePause').setAttribute('aria-pressed','true');}});paused=!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;startTimers();
   document.addEventListener('goya:attendance-updated',()=>{data=null;if(visible())open(true);});document.addEventListener('visibilitychange',()=>{if(visible()&&ctx().token)open(true);});}
  window.GoyaDashboard={open,go,setDutyWindow,scheduleDate:()=>dutyNow().date,step,togglePause,togglePush,logout,stop};document.addEventListener('DOMContentLoaded',init);
 })();
+
