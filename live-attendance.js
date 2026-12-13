@@ -58,7 +58,7 @@
     pendingAction=type;
     const label=type==='out'?'Check Out':type==='rejoin'?'Rejoin':'Check In';
     $('liveActionModalTitle').textContent=`Confirm ${label}`;
-    $('liveActionModalText').textContent='Workplace GPS and approved office network will be verified before this attendance action is saved.';
+    $('liveActionModalText').textContent='Your branch’s workplace verification rules will be checked before this attendance action is saved.';
     $('liveActionModalStatus').innerHTML='<span class="live-verify wait">Ready to verify</span>';
     $('liveActionConfirmBtn').textContent=`Confirm ${label}`;
     $('liveActionConfirmBtn').classList.remove('hidden');
@@ -67,10 +67,10 @@
   function closeActionModal(){if(!busy)$('liveActionModal')?.classList.add('hidden')}
   async function verifyWorkplace(){
     const box=$('liveVerifyBox'),status=$('liveActionModalStatus');
-    if(box)box.innerHTML='<span class="live-verify wait">Verifying GPS and office network…</span>';
+    if(box)box.innerHTML='<span class="live-verify wait">Checking workplace rules…</span>';
     if(status)status.innerHTML='<span class="live-verify wait">Checking workplace…</span>';
     const [gps,ip]=await Promise.all([getGps(),getPublicIp()]);
-    const verify=await publicRpc('attendance_live_verify_workplace',{p_lat:gps.lat,p_lon:gps.lon,p_public_ip:ip});
+    const verify=await rpc('attendance_live_verify_workplace_scoped',{p_token:ctx().token,p_lat:gps.lat,p_lon:gps.lon,p_public_ip:ip});
     if(!verify?.ok){
       const distance=Number(verify?.distance_m);
       let reason=verify?.reason||'Workplace verification failed.';
@@ -80,8 +80,11 @@
       showActionMessage(`Cannot ${label}`,reason,true);
       const err=new Error(reason);err.verificationShown=true;throw err;
     }
-    if(box)box.innerHTML=`${verificationBadge(true,`GPS ±${Math.round(gps.accuracy||0)}m`)} ${verificationBadge(true,`Network verified`)}`;
-    if(status)status.innerHTML=`${verificationBadge(true,'Workplace GPS')} ${verificationBadge(true,'Office network')}`;
+    const rules=current?.rules||{},checks=[];
+    if(rules.require_location!==false)checks.push(verificationBadge(true,`GPS ±${Math.round(gps.accuracy||0)}m`));
+    if(rules.require_network!==false)checks.push(verificationBadge(true,'Office network'));
+    if(box)box.innerHTML=checks.join(' ')||verificationBadge(true,'Workplace check passed');
+    if(status)status.innerHTML=checks.join(' ')||verificationBadge(true,'Workplace check passed');
     return {...gps,ip,verify};
   }
   async function refresh(silent=false){const generation=viewGeneration,token=ctx().token;try{const d=await rpc('staff_live_attendance_status',{p_token:token});if(generation!==viewGeneration||ctx().token!==token)return;current=d;document.dispatchEvent(new Event('goya:attendance-updated'));serverOffset=new Date(d.server_now).getTime()-Date.now();if(current?.day)pendingBreakTaken=current.day.break_taken!==false;else if(current?.rules)pendingBreakTaken=defaultBreakTaken();render();if(!silent)await loadHistory()}catch(e){if(!silent)toast(e.message,true)}}
